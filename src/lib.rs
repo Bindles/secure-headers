@@ -57,6 +57,7 @@
 //! no per-request override hash and no Rails-style controller callback; build
 //! a different policy value when a route needs one.
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 
 use std::fmt;
 
