@@ -92,8 +92,10 @@ treated as secure when its URI scheme is `https` or the first value of
 | `.hsts_header()` | `Option<HeaderValue>` for the configured HSTS header |
 | `.headers_for(secure)` | All headers, plus HSTS when `secure` is true and configured |
 | `Csp::new()` + directive builders | `default_src`, `script_src`, `style_src`, `img_src`, `connect_src`, `font_src`, `object_src`, `frame_src`, `frame_ancestors`, `base_uri`, `form_action`, `media_src`, `worker_src`, `manifest_src`, `upgrade_insecure_requests`, `report_uri`, `report_to`, `directive` |
-| `Csp::to_header_value()` | `"; "`-joined directives (bare directives have no sources) |
-| `Hsts::new(secs)`, `Hsts::one_year()`, `.include_subdomains()`, `.preload()` | `max-age=...; includeSubDomains; preload` |
+| `Csp::to_header_value()`, `directives()`, `Display` | `"; "`-joined directives (bare directives have no sources), read-only directive list and display formatting |
+| `PermissionsPolicy::features()`, `Display` | Read-only `(name, allow)` list and header-value display formatting |
+| `Hsts { max_age, include_subdomains, preload }`, `Hsts::new(secs)`, `Hsts::one_year()`, `.include_subdomains()`, `.preload()` | Public fields and builders for `max-age=...; includeSubDomains; preload` |
+| `FrameOptions::as_str`, `ReferrerPolicy::as_str`, `CrossOriginPolicy::as_str`, `CrossOriginResourcePolicy::as_str` | Header value strings for every enum variant |
 | `secure_headers::middleware` (feature `axum`) | Middleware for `from_fn_with_state(policy, ...)` |
 
 ## Behaviour notes and divergences
@@ -103,17 +105,22 @@ treated as secure when its URI scheme is `https` or the first value of
   instead of the gem's legacy CSP. HSTS, Permissions-Policy, COOP and CORP are
   opt-in (the gem has its own legacy defaults for some of them).
 - **Sanitising.** Control characters (including CR/LF) are stripped from every
-  value, and `;` is stripped from CSP sources and report values so a source
-  cannot start a new directive. Non-ASCII values fall back to visible ASCII if
-  `http::HeaderValue` rejects them. Nothing panics on unusual input.
+  value. CSP sources and report values drop `;` so a source cannot start a new
+  directive, and Permissions-Policy allow values also drop `,`, `=`, `(` and
+  `)` so a value cannot close a feature list or add another feature. Non-ASCII
+  values fall back to visible ASCII if `http::HeaderValue` rejects them.
+  Nothing panics on unusual input.
 - **Repeated directives.** Adding the same directive/feature again replaces it
   in place, keeping its original position. Directive/feature names are
-  lowercased and reduced to ASCII letters, digits and `-`.
+  lowercased and reduced to ASCII letters, digits and `-`; a name that becomes
+  empty is ignored. Empty Permissions-Policy allow values are dropped, so a
+  feature with no remaining values renders as `name=()`.
 - **Empty CSP.** `Csp::new()` is empty and renders `""`; setting it as the
   policy CSP emits an empty header value. Use `.without_csp()` to remove the
   header instead.
 - **`headers()` never includes HSTS.** HSTS depends on the request being
-  secure; use `headers_for(true)` or the axum middleware.
+  secure; use `headers_for(true)` or the axum middleware. `hsts_header()`
+  returns the rendered HSTS value when configured, independent of the request.
 - **Middleware overwrites policy headers.** If a handler sets e.g.
   `x-frame-options`, the policy value replaces it. Headers the policy does not
   set (or disabled ones, like `x_content_type_options(false)`) are touched only
@@ -138,6 +145,13 @@ cargo fmt --all -- --check
 cargo clippy --all-targets --all-features -- -D warnings
 cargo test --all-features
 ```
+
+The suite covers the secure defaults, every enum variant and header toggle,
+CSP directive builders and sanitization (including header/directive injection
+attempts), Permissions-Policy rendering, replacement and separator
+sanitization, HSTS variants, unusual non-ASCII input, header-map validity and
+the Axum middleware's secure-request detection, header replacement and
+forwarded-proto handling.
 
 ## License
 

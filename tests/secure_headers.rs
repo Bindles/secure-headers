@@ -642,3 +642,33 @@ mod middleware_tests {
         );
     }
 }
+
+#[test]
+fn permissions_policy_separators_cannot_inject_features() {
+    let policy = PermissionsPolicy::new()
+        .feature("camera", &["self), microphone=(*"])
+        .feature("geolocation", &["self; camera=(*"]);
+    assert_eq!(
+        policy.to_header_value(),
+        "camera=(self microphone*), geolocation=(self camera*)"
+    );
+    assert_eq!(policy.to_header_value().matches("=(").count(), 2);
+
+    let names = PermissionsPolicy::new().feature("camera), microphone=(", &["self"]);
+    assert_eq!(names.to_header_value(), "cameramicrophone=(self)");
+    assert_eq!(names.features().len(), 1);
+}
+
+#[test]
+fn csp_directive_names_are_sanitized_and_empty_names_ignored() {
+    let csp = Csp::new()
+        .directive("script-src; evil", &["'self'"])
+        .directive("  ;;;  ", &["'none'"])
+        .directive("IMG-SRC", &["'self'", "https://example.com"]);
+    assert_eq!(
+        csp.to_header_value(),
+        "script-srcevil 'self'; img-src 'self' https://example.com"
+    );
+    assert_eq!(csp.directives().len(), 2);
+    assert_eq!(csp.to_string(), csp.to_header_value());
+}

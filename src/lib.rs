@@ -52,10 +52,11 @@
 //! [`SecureHeaders::new`] uses a smaller, stricter default policy than the
 //! gem's legacy defaults: a short CSP, `nosniff`, `SAMEORIGIN` and
 //! `strict-origin-when-cross-origin`. HSTS, Permissions-Policy, COOP and CORP
-//! are opt-in. Values are stripped of control characters and `;` so a value
-//! cannot terminate the CSP directive list or inject another header. There is
-//! no per-request override hash and no Rails-style controller callback; build
-//! a different policy value when a route needs one.
+//! are opt-in. Values are stripped of control characters; CSP sources and
+//! report values drop `;`, and Permissions-Policy allow values also drop `,`,
+//! `=`, `(` and `)`, so a value cannot start a new directive or feature. There
+//! is no per-request override hash and no Rails-style controller callback;
+//! build a different policy value when a route needs one.
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
@@ -73,6 +74,18 @@ fn strip_controls(input: &str) -> String {
 /// (so a value cannot start a new directive).
 fn sanitize_source(input: &str) -> String {
     strip_controls(input).replace(';', "").trim().to_string()
+}
+
+/// Sanitize a Permissions-Policy allow value. Besides controls and `;`, policy
+/// separators `,`, `=` and parentheses are removed so a value cannot close the
+/// feature list or add another feature.
+fn sanitize_permission_value(input: &str) -> String {
+    strip_controls(input)
+        .chars()
+        .filter(|c| !matches!(c, ';' | ',' | '=' | '(' | ')'))
+        .collect::<String>()
+        .trim()
+        .to_string()
 }
 
 /// Sanitize a directive/feature name: lowercase ASCII letters, digits and `-`.
@@ -448,9 +461,10 @@ impl PermissionsPolicy {
         }
     }
 
-    /// Add or replace a feature. Values are emitted as given after removing
-    /// control characters and `;` (for example `"self"` or
-    /// `"\"https://example.com\""`).
+    /// Add or replace a feature. Values are emitted after removing control
+    /// characters and policy separators `;`, `,`, `=`, `(` and `)` (for example
+    /// `"self"` or `"\"https://example.com\""`), so a value cannot break out
+    /// of the feature list or add another feature.
     pub fn feature(mut self, name: &str, allow: &[&str]) -> PermissionsPolicy {
         let name = sanitize_name(name);
         if name.is_empty() {
@@ -458,7 +472,7 @@ impl PermissionsPolicy {
         }
         let values: Vec<String> = allow
             .iter()
-            .map(|v| sanitize_source(v))
+            .map(|v| sanitize_permission_value(v))
             .filter(|v| !v.is_empty())
             .collect();
         if let Some(slot) = self.features.iter_mut().find(|(n, _)| n == &name) {
